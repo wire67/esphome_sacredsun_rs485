@@ -150,3 +150,177 @@ binary_sensor:
   - platform: sacredsun_rs485
     pack: 1
     name: "Pack 2 Online"
+
+  # ---- Pack 1 alarms / protections / faults (bit map: see README) ----
+  - platform: sacredsun_rs485
+    pack: 0
+    type: alarm_any
+    name: "Pack 1 Any Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: protection_any
+    name: "Pack 1 Any Protection"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: fault_any
+    name: "Pack 1 Any Fault"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: cell_undervoltage_alarm
+    name: "Pack 1 Cell Undervoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: cell_overvoltage_alarm
+    name: "Pack 1 Cell Overvoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: pack_undervoltage_alarm
+    name: "Pack 1 Pack Undervoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: pack_overvoltage_alarm
+    name: "Pack 1 Pack Overvoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: discharge_overcurrent_alarm
+    name: "Pack 1 Discharge Overcurrent Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: charge_overcurrent_alarm
+    name: "Pack 1 Charge Overcurrent Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: discharge_overtemp_alarm
+    name: "Pack 1 Discharge Overtemp Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: charge_undertemp_alarm
+    name: "Pack 1 Charge Undertemp Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: low_battery_alarm
+    name: "Pack 1 Low Battery Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: cell_undervoltage_protect
+    name: "Pack 1 Cell Undervoltage Protection"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: short_circuit_protect
+    name: "Pack 1 Short Circuit Protection"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: charging
+    name: "Pack 1 Charging"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: discharging
+    name: "Pack 1 Discharging"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: charge_mos_on
+    name: "Pack 1 Charge MOS On"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: discharge_mos_on
+    name: "Pack 1 Discharge MOS On"
+
+  # ---- Pack 2 alarms / protections / faults (bit map: see README) ----
+  - platform: sacredsun_rs485
+    pack: 1
+    type: alarm_any
+    name: "Pack 2 Any Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: protection_any
+    name: "Pack 2 Any Protection"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: fault_any
+    name: "Pack 2 Any Fault"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: cell_undervoltage_alarm
+    name: "Pack 2 Cell Undervoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: cell_overvoltage_alarm
+    name: "Pack 2 Cell Overvoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: pack_undervoltage_alarm
+    name: "Pack 2 Pack Undervoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: pack_overvoltage_alarm
+    name: "Pack 2 Pack Overvoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: discharge_overcurrent_alarm
+    name: "Pack 2 Discharge Overcurrent Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: charge_overcurrent_alarm
+    name: "Pack 2 Charge Overcurrent Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: discharge_overtemp_alarm
+    name: "Pack 2 Discharge Overtemp Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: charge_undertemp_alarm
+    name: "Pack 2 Charge Undertemp Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: low_battery_alarm
+    name: "Pack 2 Low Battery Alarm"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: cell_undervoltage_protect
+    name: "Pack 2 Cell Undervoltage Protection"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: short_circuit_protect
+    name: "Pack 2 Short Circuit Protection"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: charging
+    name: "Pack 2 Charging"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: discharging
+    name: "Pack 2 Discharging"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: charge_mos_on
+    name: "Pack 2 Charge MOS On"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: discharge_mos_on
+    name: "Pack 2 Discharge MOS On"
+
+text_sensor:
+  - platform: sacredsun_rs485
+    pack: 0
+    type: alarms
+    name: "Pack 1 Alarms"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: protections
+    name: "Pack 1 Protections"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: faults
+    name: "Pack 1 Faults"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: alarms
+    name: "Pack 2 Alarms"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: protections
+    name: "Pack 2 Protections"
+  - platform: sacredsun_rs485
+    pack: 1
+    type: faults
+    name: "Pack 2 Faults"

@@ -3,6 +3,9 @@
 #include "esphome/components/uart/uart.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"
+#include "esphome/components/text_sensor/text_sensor.h"
+#include <vector>
+#include "sacredsun_flags.h"
 #include <cmath>
 #include "esphome/core/helpers.h"
 
@@ -33,6 +36,8 @@ namespace esphome
         this->offline_timeout_ms_ = offline_timeout;
         for (uint8_t i = 0; i < MAX_PACKS; i++)
         {
+          this->status_valid_[i] = false;
+          memset(this->status_[i], 0, STATUS_BYTES);
           this->online_state_[i] = -1;
           this->last_valid_ms_[i] = 0;
           this->online_sensor_[i] = nullptr;
@@ -96,6 +101,107 @@ namespace esphome
       float soc_corr_max_current_ = 10.0f; // A, only trust cell voltage as OCV below this current
       float soc_corr_slew_ = 2.0f;         // max percent points the corrected SOC may drop per frame
       float soc_corr_full_mv_ = 3450.0f;   // cell_min (ALL cells) at/above this + BMS SOC >= 99% clears the offset
+      // Status / alarm / protection / fault flags (see sacredsun_flags.h)
+      struct FlagSensor
+      {
+        uint8_t pack;
+        const FlagDef *def;
+        binary_sensor::BinarySensor *sensor;
+      };
+      struct GroupSensor // "any alarm / protection / fault active"
+      {
+        uint8_t pack;
+        FlagCategory cat;
+        binary_sensor::BinarySensor *sensor;
+      };
+      struct TextFlagSensor // list of active alarm / protection / fault labels
+      {
+        uint8_t pack;
+        FlagCategory cat;
+        text_sensor::TextSensor *sensor;
+      };
+      std::vector<FlagSensor> flag_sensors_;
+      std::vector<GroupSensor> group_sensors_;
+      std::vector<TextFlagSensor> text_sensors_;
+      uint8_t status_[MAX_PACKS][STATUS_BYTES];
+      bool status_valid_[MAX_PACKS];
+
+      void add_flag_sensor(int8_t pack_idx, const std::string &type, binary_sensor::BinarySensor *sens)
+      {
+        const FlagDef *d = find_flag(type.c_str());
+        if (d == nullptr || pack_idx < 0 || pack_idx >= (int8_t) MAX_PACKS)
+        {
+          ESP_LOGE("sacredsun", "Unknown flag type '%s' or pack %d", type.c_str(), pack_idx);
+          return;
+        }
+        flag_sensors_.push_back({(uint8_t) pack_idx, d, sens});
+      }
+      void add_group_sensor(int8_t pack_idx, uint8_t cat, binary_sensor::BinarySensor *sens)
+      {
+        if (pack_idx >= 0 && pack_idx < (int8_t) MAX_PACKS)
+          group_sensors_.push_back({(uint8_t) pack_idx, (FlagCategory) cat, sens});
+      }
+      void add_text_sensor(int8_t pack_idx, uint8_t cat, text_sensor::TextSensor *sens)
+      {
+        if (pack_idx >= 0 && pack_idx < (int8_t) MAX_PACKS)
+          text_sensors_.push_back({(uint8_t) pack_idx, (FlagCategory) cat, sens});
+      }
+
+      // Publish every configured flag entity of pack i from status_[i]
+      void publish_flags(uint8_t i)
+      {
+        const uint8_t *st = status_[i];
+        for (auto &f : flag_sensors_)
+          if (f.pack == i)
+            f.sensor->publish_state(flag_is_set(st, *f.def));
+        for (auto &g : group_sensors_)
+          if (g.pack == i)
+            g.sensor->publish_state(category_any(st, g.cat));
+        for (auto &t : text_sensors_)
+          if (t.pack == i)
+            t.sensor->publish_state(category_summary(st, t.cat));
+      }
+
+      // Pack went offline: we no longer know its flags
+      void invalidate_flags(uint8_t i)
+      {
+        status_valid_[i] = false;
+        for (auto &f : flag_sensors_)
+          if (f.pack == i)
+            f.sensor->invalidate_state();
+        for (auto &g : group_sensors_)
+          if (g.pack == i)
+            g.sensor->invalidate_state();
+        for (auto &t : text_sensors_)
+          if (t.pack == i)
+            t.sensor->publish_state("unknown");
+      }
+
+      // Decode the status bytes of a checksum-valid frame; publish only when they changed
+      void process_status(uint8_t i, const char *frame, size_t len)
+      {
+        uint8_t st[STATUS_BYTES];
+        if (!parse_status_bytes(frame, len, st))
+        {
+          ESP_LOGW("sacredsun", "Pack %d: could not locate status bytes in frame", i + 1);
+          return;
+        }
+        if (status_valid_[i] && memcmp(st, status_[i], STATUS_BYTES) == 0)
+          return;
+        bool first = !status_valid_[i];
+        memcpy(status_[i], st, STATUS_BYTES);
+        status_valid_[i] = true;
+        ESP_LOGD("sacredsun", "Pack %d status bytes: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X", i + 1, st[0],
+                 st[1], st[2], st[3], st[4], st[5], st[6], st[7], st[8], st[9]);
+        if (category_any(st, FLAG_ALARM) || category_any(st, FLAG_PROTECTION) || category_any(st, FLAG_FAULT))
+          ESP_LOGW("sacredsun", "Pack %d alarms: %s | protections: %s | faults: %s", i + 1,
+                   category_summary(st, FLAG_ALARM).c_str(), category_summary(st, FLAG_PROTECTION).c_str(),
+                   category_summary(st, FLAG_FAULT).c_str());
+        else if (!first)
+          ESP_LOGI("sacredsun", "Pack %d: alarms, protections and faults cleared", i + 1);
+        publish_flags(i);
+      }
+
       void set_soc_correction(float max_current, float slew, float full_cell_mv)
       {
         soc_corr_max_current_ = max_current;
@@ -360,6 +466,7 @@ namespace esphome
           pack_raw[i] = PackRawValues();
           soc_corr_prev_[i] = NAN; // keep soc_offset_: the battery's state did not change while we were blind
           publish_nan_for_pack(i);
+          invalidate_flags(i);
         }
         if (online_sensor_[i])
           online_sensor_[i]->publish_state(online);
@@ -488,6 +595,9 @@ namespace esphome
                 pack[current_pack].cell_min->publish_state(cell_min_val);
               if (pack[current_pack].cell_max)
                 pack[current_pack].cell_max->publish_state(cell_max_val);
+
+              // Alarm / protection / fault / state flags
+              process_status(current_pack, (const char *)buf, resp_len);
 
               // Publish averages/sums for all online packs
               publish_aggregates();

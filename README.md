@@ -8,6 +8,7 @@ The protocol has been developed against the SacredSun SCIFP48100 with a Tian BMS
 
 - SOC, voltage, current, state of health, nominal and remaining capacity, cycle count, and estimated remaining energy.
 - Lowest and highest cell voltage, plus optional corrected SOC.
+- Alarm, protection, fault and state flags per pack (cell/pack under- and over-voltage, over-current, short circuit, temperature, MOSFET and hardware faults, charging/discharging, ...) as binary sensors, plus text sensors listing what is active.
 - Per-pack online status and stale-value invalidation after a configurable timeout.
 - Combined sensors across online packs. SOC, voltage, SOH, cycle count, and corrected SOC are averaged; current, capacity, and energy are summed; cell sensors report the lowest or highest cell across online packs.
 - Configurable polling interval, pack count, and SOC correction thresholds.
@@ -75,7 +76,49 @@ The complete two-pack example, including Home Assistant API, OTA, and primary se
 | `soc_corrected` | 0.01% | Apply `multiply: 0.01` for percent. |
 | `cell_min`, `cell_max` | mV | Lowest and highest valid cell voltage in the pack. |
 
-Set `pack: -1` on a sensor platform to create a combined sensor for configured packs. A `binary_sensor` requires an individual pack index from `0` to `8`.
+Set `pack: -1` on a sensor platform to create a combined sensor for configured packs. A `binary_sensor` or `text_sensor` requires an individual pack index from `0` to `8`.
+
+### Alarms, protections and faults
+
+The ten status bytes of every valid frame are decoded (bit map in [Status, alarm and protection bytes](#status-alarm-and-protection-bytes)). Each flag is a `binary_sensor` with a `type`; without `type` the sensor is the pack's `online` sensor as before.
+
+```yaml
+binary_sensor:
+  - platform: sacredsun_rs485
+    pack: 0
+    type: alarm_any              # any alarm active
+    name: "Pack 1 Any Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: cell_undervoltage_alarm
+    name: "Pack 1 Cell Undervoltage Alarm"
+  - platform: sacredsun_rs485
+    pack: 0
+    type: discharge_mos_on
+    name: "Pack 1 Discharge MOS On"
+
+text_sensor:
+  - platform: sacredsun_rs485
+    pack: 0
+    type: alarms                 # "none" or e.g. "Cell under-voltage alarm, Pack under-voltage alarm"
+    name: "Pack 1 Alarms"
+```
+
+| `binary_sensor` type | Meaning |
+| --- | --- |
+| `alarm_any`, `protection_any`, `fault_any` | At least one alarm / protection / fault flag of the pack is set. |
+| `cell_undervoltage_alarm`, `pack_overvoltage_protect`, `short_circuit_protect`, `charge_overtemp_alarm`, ... | One individual flag. All 69 names are listed in `FLAG_DEFS` in [`sacredsun_flags.h`](components/sacredsun_rs485/sacredsun_flags.h) (name, status byte, bit and label). Suffix `_alarm` = early warning, `_protect` = the BMS has acted, `_fault` = hardware failure. |
+| `charging`, `discharging`, `charge_mos_on`, `discharge_mos_on`, `full`, `heating_on`, ... | Informational state flags, no `problem` device class. |
+
+`text_sensor` types are `alarms`, `protections` and `faults`; the state is `none` when nothing is active.
+
+Behaviour:
+
+- Entities are only published when the status bytes change (and once after a pack comes online). Changes are logged at warning level with the active labels; the raw bytes are logged at debug level.
+- When a pack goes offline its flag binary sensors become `unknown` (needs an ESPHome version with `invalidate_state()` for binary sensors) and its text sensors show `unknown`.
+- Alarm and protection flags use `device_class: problem`, so Home Assistant shows them as OK / Problem.
+
+**Not hardware-verified.** The bit map comes from the vendor tool and has only been checked against an idle pack (see the notes below); the alarm bits have not been triggered on real hardware. Check the `Pack N status bytes` debug log line and the entities while provoking a condition (a low-voltage alarm is the easiest) before relying on them for automations. The two-bit current-limit setting in byte 9 (`0x30`) and the current scale flag are not exposed as entities.
 
 ## Hardware and bus settings
 
@@ -296,7 +339,7 @@ Notes:
 - Current scale: the existing `current` sensor assumes 0.01 A per count. If byte 2 bit `0x04` is ever set, the vendor tool treats the same 16-bit value as 0.1 A per count. This has not been observed on the SCIFP48100 yet, so it is a point to check on real hardware before relying on it.
 - Only an idle pack with no flags set has been compared against this map. The alarm bits (bytes 0-7) have not been triggered on hardware, and the odd-looking labels (for example the 10 A / 20 A / 25 A mapping and the polarity of byte 9 `0x80`) are reproduced exactly as the tool presents them.
 
-The component does not decode these bytes into entities yet.
+The component decodes these bytes into entities, see [Alarms, protections and faults](#alarms-protections-and-faults). `tools/test_flags.cpp` is a PC unit test of the decoder (`g++ -std=c++11 -Icomponents/sacredsun_rs485 tools/test_flags.cpp && ./a.out`) and `tools/check_flags.py` checks that the YAML type names match the C++ table.
 
 ## Offline detection
 
@@ -304,6 +347,7 @@ If no valid frame (checksum OK) is received from a pack for `offline_timeout` (d
 
 - its sensors publish `NaN` (shown as `unknown` in Home Assistant) instead of keeping the last stale value
 - its optional `binary_sensor` (`platform: sacredsun_rs485`, `pack: N`, device class connectivity) turns off
+- its alarm, protection and state flag entities become `unknown`
 - the combined sensors (pack `-1`) are recalculated from the remaining online packs, or `NaN` if none are online
 
 The pack comes back automatically with the next valid frame. Pick a timeout of at least 2 full polling rounds (`send_interval * pack_count * 2`), otherwise a warning is logged at boot.

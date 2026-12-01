@@ -4,7 +4,7 @@ from esphome.components import uart, sensor
 from esphome.const import CONF_ID
 CODEOWNERS = ["@wire67"]
 DEPENDENCIES = ["uart"]
-AUTO_LOAD = ["sensor", "binary_sensor"]
+AUTO_LOAD = ["sensor", "binary_sensor", "text_sensor"]
 sacredsun_ns = cg.esphome_ns.namespace("sacredsun")
 SacredSunSensor = sacredsun_ns.class_("SacredSunSensor", cg.PollingComponent)
 CONF_UART_ID = "uart_id"
