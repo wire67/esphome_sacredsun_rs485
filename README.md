@@ -89,7 +89,7 @@ Set `pack: -1` on a sensor platform to create a combined sensor for configured p
 
 The following captures and field map document the protocol investigation; they are not required to configure the ESPHome component.
 
-The field offsets below were inferred from communication with `Tian_Power Energy Storage BMS V1.5.68-15.exe`.
+The field offsets below were inferred from communication with `Tian_Power Energy Storage BMS V1.5.68-15.exe`. The status, alarm and protection bit map was additionally read from that tool's real-time decoding routine (static analysis of the .NET assembly) and has been checked against one idle-pack capture only; see [Status, alarm and protection bytes](#status-alarm-and-protection-bytes).
 
 ## Command
 
@@ -144,8 +144,8 @@ The response is received in ASCII format.
 |     4 | 129 | NominalCap 100.76 => 275C multiply 0.01                   |
 |     4 | 133 | RemainCap: 82.83 => 205B multiply 0.01                    |
 |     4 | 137 | Cycles: 38 => 0026                                        |
-|  4\*4 | 141 | ? 0000 0000 0000 0000                                     |
-|     4 | 157 | ? Always 4143 => 1023h                                    |
+|  4\*4 | 141 | Status bytes 0-7: alarm, protection and fault flags (all 00 in the capture) |
+|     4 | 157 | Status bytes 8-9: state flags: 1023 in the capture (see below) |
 | 4\*11 | 161 | ? 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000 0000  |
 |     2 | 205 | ? 00                                                      |
 |     2 | 207 | Ending: D4 to D6 exclude from checksum                    |
@@ -154,9 +154,149 @@ The response is received in ASCII format.
 
 Checksum: 8-bit two's complement (`0x100 - sum of ASCII bytes`), excluding the start marker `~` and the two bytes at offsets 207-208 (`D4` to `D6`).
 
-### Fields not currently decoded
+### Status, alarm and protection bytes
 
-Alarm, protection, fault, and status flags (CHG, DSG, Limit, LED, Buzz, Heat) are not currently exposed as entities.
+The ten bytes at offsets 141-160 of the capture are bit-flag bytes. The vendor tool does not use a fixed offset for them: it finds the block from the cell and temperature-sensor counts, so the position is only constant for a given pack configuration.
+
+| Item | ASCII offset | Capture (15 cells, 4 temps) |
+| --- | --- | --- |
+| Number of cells | 23 | 23 |
+| Number of temperature sensors | `37 + 4*cells` | 97 |
+| Current (signed 16-bit, big-endian) | `39 + 4*temps + 4*cells` | 115 |
+| Status byte 0 (first of 10, 2 hex chars each) | `65 + 4*cells + 4*temps` | 141 |
+
+Each status byte is two ASCII hex characters. In the capture the ten bytes are `00 00 00 00 00 00 00 00 10 23`: no alarm, protection or fault bit set, buzzer enabled (byte 8 bit `0x10`), charge and discharge MOSFETs on (byte 9 bits `0x01` and `0x02`) and a current-limit setting of `0x20` (byte 9). The tool copies further bytes after these ten, but none of its real-time flags uses them.
+
+Labels below are the vendor tool's English texts (it also ships Chinese). A set bit means the condition is active unless a clear-state label is given.
+
+**Byte 0 - voltage and temperature spread**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | Cell voltage difference alarm |
+| `0x02` | Continuous over-voltage protection 10 times, no longer released |
+| `0x04` | Continuous under-voltage protection 10 times, no longer released |
+| `0x08` | Temperature difference alarm |
+| `0x80` | Going to sleep |
+
+**Byte 1 - voltage protection and alarm**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | Cell over-voltage protection |
+| `0x02` | Cell under-voltage protection |
+| `0x04` | Pack over-voltage protection |
+| `0x08` | Pack under-voltage protection |
+| `0x10` | Cell over-voltage alarm |
+| `0x20` | Cell under-voltage alarm |
+| `0x40` | Pack over-voltage alarm |
+| `0x80` | Pack under-voltage alarm |
+
+**Byte 2 - current**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | Continuous over-current 10 times, no longer automatically released |
+| `0x02` | Reverse connection protection |
+| `0x04` | No alarm text. The tool stores it as `current_n` and, when set, shows the current with one decimal (raw / 10) instead of two (raw / 100). See the note below. |
+| `0x08` | Current limit is on |
+
+**Byte 3 - charge/discharge state and current protection**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | Charging (clear: charging off) |
+| `0x02` | Discharging (clear: discharging off) |
+| `0x04` | Charging over-current protection |
+| `0x08` | Short circuit protection |
+| `0x10` | Discharge over-current 1 protection |
+| `0x20` | Discharge over-current 2 protection |
+| `0x40` | Charge over-current alarm |
+| `0x80` | Discharge over-current alarm |
+
+**Byte 4 - temperature alarms**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | Charge over-temperature alarm |
+| `0x02` | Charge under-temperature alarm |
+| `0x04` | Discharge over-temperature alarm |
+| `0x08` | Discharge under-temperature alarm |
+| `0x10` | Ambient over-temperature alarm |
+| `0x20` | Ambient under-temperature alarm |
+| `0x40` | MOS over-temperature alarm |
+| `0x80` | MOS under-temperature alarm |
+
+**Byte 5 - temperature protections**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | Charge over-temperature protection |
+| `0x02` | Charge under-temperature protection |
+| `0x04` | Discharge over-temperature protection |
+| `0x08` | Discharge under-temperature protection |
+| `0x10` | Ambient over-temperature protection |
+| `0x20` | Ambient under-temperature protection |
+| `0x40` | MOS over-temperature protection |
+| `0x80` | MOS under-temperature protection |
+
+**Byte 6 - hardware faults**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | MOS over-temperature protection (same English text as byte 5 `0x40`; the Chinese text differs slightly) |
+| `0x02` | Heating film damaged |
+| `0x04` | Current limiting board damaged |
+| `0x08` | Sampling failure |
+| `0x10` | Battery (cell) failure |
+| `0x20` | NTC failure |
+| `0x40` | Charge MOS failure |
+| `0x80` | Discharge MOS failure |
+
+**Byte 7 - system**
+
+| Bit | Meaning |
+| --- | --- |
+| `0x01` | System power on |
+| `0x02` | Charge FET damage alarm |
+| `0x04` | External SD card failure alarm |
+| `0x08` | SPI communication failure alarm |
+| `0x10` | EEPROM failure |
+| `0x20` | LED alarm enabled |
+| `0x40` | Buzzer alarm enabled |
+| `0x80` | Low battery alarm |
+
+**Byte 8 - state**
+
+| Bit | Meaning (clear state in brackets) |
+| --- | --- |
+| `0x01` | Fully state (no fully state) |
+| `0x02` | AC in present (no AC in) |
+| `0x04` | Pack powered (pack not powered) |
+| `0x08` | LED alarm on (off) |
+| `0x10` | Buzzer on (off) |
+| `0x20` | AFE chip failure |
+
+**Byte 9 - MOSFET and limiting state**
+
+| Bit | Meaning (clear state in brackets) |
+| --- | --- |
+| `0x01` | Charge MOS on (off) |
+| `0x02` | Discharge MOS on (off) |
+| `0x04` | Discharge MOS failure (OK) |
+| `0x08` | Charge MOS failure (OK) |
+| `0x30` | Two-bit current-limit setting: `0x00` not limited, `0x10` 20 A, `0x20` 10 A, `0x30` 25 A |
+| `0x40` | Heating film on (off) |
+| `0x80` | Non-constant current state (constant current state) |
+
+Notes:
+
+- Bits that the tool does not label (for example byte 0 `0x10`, `0x20`, `0x40` and byte 8 `0x40`, `0x80`) are not decoded by it and are best treated as reserved.
+- "Protection" bits mean the BMS has acted (for example opened a MOSFET); "alarm" bits are earlier warnings. The tool does not otherwise rank them.
+- Current scale: the existing `current` sensor assumes 0.01 A per count. If byte 2 bit `0x04` is ever set, the vendor tool treats the same 16-bit value as 0.1 A per count. This has not been observed on the SCIFP48100 yet, so it is a point to check on real hardware before relying on it.
+- Only an idle pack with no flags set has been compared against this map. The alarm bits (bytes 0-7) have not been triggered on hardware, and the odd-looking labels (for example the 10 A / 20 A / 25 A mapping and the polarity of byte 9 `0x80`) are reproduced exactly as the tool presents them.
+
+The component does not decode these bytes into entities yet.
 
 ## Offline detection
 
